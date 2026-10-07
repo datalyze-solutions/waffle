@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Support Server-Side Encryption with customer-provided keys (SSE-C) for S3
+  uploads via `s3_object_headers` (`:encryption`). Both the in-memory binary
+  path (`put_object`) and file-based uploads (multipart) pass the customer
+  algorithm, key, and MD5 through to `ExAws.S3`. Multipart uploads require an
+  `ex_aws_s3` release that sends the SSE-C headers on `upload_part` and
+  `complete_multipart_upload` (the `~> 2.1` constraint already covers it).
+  See the `Waffle.Storage.S3` docs and `documentation/examples/s3.md` for
+  usage, including how to read SSE-C objects back with signed URLs.
+
 ## v2.0.0
 
 - Replace the required Hackney dependency with the optional Req adapter.

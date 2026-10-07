@@ -111,7 +111,7 @@ if Code.ensure_loaded?(ExAws) and Code.ensure_loaded?(ExAws.S3) do
       *  `:expires`
       *  `:storage_class`
       *  `:website_redirect_location`
-      *  `:encryption` (set to "AES256" for encryption at rest)
+      *  `:encryption` (server-side encryption, see below)
 
     As an example, to explicitly specify the content-type of an object,
     you may define a `s3_object_headers/2` function in your definition,
@@ -120,6 +120,51 @@ if Code.ensure_loaded?(ExAws) and Code.ensure_loaded?(ExAws.S3) do
         def s3_object_headers(version, {file, scope}) do
           [content_type: MIME.from_path(file.file_name)] # for "image.png", would produce: "image/png"
         end
+
+    ### Server-Side Encryption
+
+    The `:encryption` option supports three variants:
+
+    * SSE-S3, set `:encryption` to `"AES256"`:
+
+          def s3_object_headers(_, _), do: [encryption: "AES256"]
+
+    * SSE-KMS, set `:encryption` to a keyword list with `:aws_kms_key_id`:
+
+          def s3_object_headers(_, _) do
+            [encryption: [aws_kms_key_id: "arn:aws:kms:us-east-1:123456789012:key/..."]]
+          end
+
+    * SSE-C (customer-provided keys), set `:encryption` to a keyword list
+      with `:customer_algorithm`, `:customer_key`, and `:customer_key_md5`.
+      Generate a 32-byte AES-256 key once (e.g. with
+      `:crypto.strong_rand_bytes(32)`), store it securely, and use the same
+      key when reading objects back:
+
+          def s3_object_headers(_, _) do
+            key = Application.fetch_env!(:my_app, :sse_c_customer_key)
+
+            [
+              encryption: [
+                customer_algorithm: "AES256",
+                customer_key: Base.encode64(key),
+                customer_key_md5: Base.encode64(:crypto.hash(:md5, key))
+              ]
+            ]
+          end
+
+    ### Reading back SSE-C objects
+
+    Objects stored with SSE-C cannot be read without the customer key, so
+    unsigned (public) URLs do not work for them.  Instead, generate a signed
+    URL that carries the SSE-C headers.  Waffle passes `:headers` through to
+    `ExAws.S3.presigned_url/5`, where they are added as signed headers:
+
+        Avatar.url({"file.png", scope}, signed: true, headers: [
+          {"x-amz-server-side-encryption-customer-algorithm", "AES256"},
+          {"x-amz-server-side-encryption-customer-key", key_b64},
+          {"x-amz-server-side-encryption-customer-key-md5", key_md5_b64}
+        ])
 
     ## Alternate S3 configuration example
 

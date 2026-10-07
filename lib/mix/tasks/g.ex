@@ -126,7 +126,8 @@ defmodule Mix.Tasks.Waffle do
       # Specify custom headers for s3 objects
       # Available options are [:cache_control, :content_disposition,
       #    :content_encoding, :content_length, :content_type,
-      #    :expect, :expires, :storage_class, :website_redirect_location]
+      #    :encryption, :expect, :expires, :storage_class,
+      #    :website_redirect_location]
       #
       # def s3_object_headers(version, {file, scope}) do
       #   [content_type: MIME.from_path(file.file_name)]

@@ -1,6 +1,8 @@
 defmodule WaffleTest.Storage.S3 do
   use ExUnit.Case, async: false
 
+  alias Waffle.Storage.S3
+
   @img "test/support/image.png"
   @img_with_space "test/support/image two.png"
   @img_with_plus "test/support/image+three.png"
@@ -57,6 +59,29 @@ defmodule WaffleTest.Storage.S3 do
   defmodule DefinitionWithAssetHost do
     use Waffle.Definition
     def asset_host, do: "https://example.com"
+  end
+
+  defmodule DefinitionWithSSE do
+    use Waffle.Definition
+
+    # 32-byte AES-256 customer key, generated once per test run
+    @key :crypto.strong_rand_bytes(32)
+    @key_b64 Base.encode64(@key)
+    @key_md5_b64 Base.encode64(:crypto.hash(:md5, @key))
+
+    def storage_dir(_, _), do: "waffletest/uploads"
+
+    def s3_object_headers(_, _) do
+      [encryption: sse_c_encryption()]
+    end
+
+    def sse_c_encryption do
+      [
+        customer_algorithm: "AES256",
+        customer_key: @key_b64,
+        customer_key_md5: @key_md5_b64
+      ]
+    end
   end
 
   def env_bucket do
@@ -316,5 +341,43 @@ defmodule WaffleTest.Storage.S3 do
   @tag timeout: 150_000
   test "url for a skipped version" do
     assert nil == DefinitionWithSkipped.url("image.png")
+  end
+
+  @tag :s3
+  @tag timeout: 15_000
+  test "SSE-C multipart (file path) upload" do
+    assert {:ok, "image.png"} == DefinitionWithSSE.store(@img)
+
+    bucket = env_bucket()
+    key = "waffletest/uploads/image.png"
+    encryption = DefinitionWithSSE.sse_c_encryption()
+
+    {:ok, head} =
+      ExAws.S3.head_object(bucket, key, encryption: encryption) |> ExAws.request()
+
+    assert head.status_code == 200
+    assert {:error, _} = ExAws.S3.head_object(bucket, key) |> ExAws.request()
+
+    delete_and_assert_not_found(DefinitionWithSSE, "image.png")
+  end
+
+  @tag :s3
+  @tag timeout: 15_000
+  test "SSE-C binary (put_object) upload" do
+    file = %Waffle.File{file_name: "image.png", binary: "SSE-C binary content"}
+
+    assert {:ok, "image.png"} == S3.put(DefinitionWithSSE, :original, {file, nil})
+
+    bucket = env_bucket()
+    key = "waffletest/uploads/image.png"
+    encryption = DefinitionWithSSE.sse_c_encryption()
+
+    {:ok, head} =
+      ExAws.S3.head_object(bucket, key, encryption: encryption) |> ExAws.request()
+
+    assert head.status_code == 200
+    assert {:error, _} = ExAws.S3.head_object(bucket, key) |> ExAws.request()
+
+    delete_and_assert_not_found(DefinitionWithSSE, "image.png")
   end
 end

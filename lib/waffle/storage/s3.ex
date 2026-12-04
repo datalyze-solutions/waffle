@@ -166,6 +166,29 @@ if Code.ensure_loaded?(ExAws) and Code.ensure_loaded?(ExAws.S3) do
           {"x-amz-server-side-encryption-customer-key-md5", key_md5_b64}
         ])
 
+    ## Custom URL builder
+
+    By default, `url/4` builds URLs directly against the S3 host: an
+    unsigned URL from the `asset_host` (or the bucket's S3 hostname) and,
+    for `signed: true`, a presigned URL via `ExAws.S3.presigned_url/5`.
+
+    You can replace this with your own builder, for example to route all
+    file URLs through a self-authenticating proxy on your API host:
+
+        config :waffle,
+          s3: [url_builder: {MyApp.FileUrl, :build}]
+
+    The callback is invoked as `build(s3_key, bucket, options)`, where
+    `s3_key` is the full object key (storage dir + resolved file name),
+    `bucket` is the resolved bucket name, and `options` is the keyword
+    list passed to `url/4` (e.g. `signed: true`, `:expires_in`, `:user`).
+    It applies to **both** signed and unsigned URLs. The builder's return
+    value is used verbatim; returning `nil` is allowed and results in a
+    `nil` URL (e.g. when the builder cannot resolve the requesting user).
+
+    Without a configured `url_builder`, the default behavior described
+    above is unchanged.
+
     ## Alternate S3 configuration example
 
     If you are using a region other than US-Standard, it is necessary to
@@ -218,9 +241,19 @@ if Code.ensure_loaded?(ExAws) and Code.ensure_loaded?(ExAws.S3) do
 
     @impl true
     def url(definition, version, file_and_scope, options \\ []) do
-      case Keyword.get(options, :signed, false) do
-        false -> build_url(definition, version, file_and_scope, options)
-        true -> build_signed_url(definition, version, file_and_scope, options)
+      case url_builder() do
+        {module, fun} when is_atom(module) and is_atom(fun) ->
+          apply(module, fun, [
+            s3_key(definition, version, file_and_scope),
+            s3_bucket(definition, file_and_scope),
+            options
+          ])
+
+        _ ->
+          case Keyword.get(options, :signed, false) do
+            false -> build_url(definition, version, file_and_scope, options)
+            true -> build_signed_url(definition, version, file_and_scope, options)
+          end
       end
     end
 
@@ -243,6 +276,12 @@ if Code.ensure_loaded?(ExAws) and Code.ensure_loaded?(ExAws.S3) do
     #
     # Private
     #
+
+    # The configured custom URL builder (`config :waffle, s3: [url_builder: {module, fun}]`),
+    # or nil when none is configured.
+    defp url_builder do
+      Application.get_env(:waffle, :s3, []) |> Keyword.get(:url_builder)
+    end
 
     defp ensure_keyword_list(list) when is_list(list), do: list
     defp ensure_keyword_list(map) when is_map(map), do: Map.to_list(map)
